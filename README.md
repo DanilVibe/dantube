@@ -1,21 +1,26 @@
-# MUHA AI COMPANY
+# MUHA AI COMPANY — Cloudflare edition
 
-Autonomous AI headquarters — prototype v0.1.
+This repository is configured for Cloudflare Workers Builds (Git-connected deployment).
 
-## Stack
-- FastAPI control plane
-- Three.js 3D office frontend
-- PostgreSQL (planned persistent state)
-- Redis worker queue (planned)
-- LLM agent runtime (planned)
+## Included
+- Three.js 3D headquarters UI, mobile responsive.
+- 30-role roster across 7 departments.
+- AI CEO task planning and delegation to specialist roles.
+- Specialist reports and CEO synthesis using Cloudflare Workers AI.
+- Durable Object SQLite storage for task history and activity.
+- Owner-key protection for API actions.
 
-## Run locally
-```bash
-pip install -r requirements.txt
-uvicorn app:app --host 0.0.0.0 --port 8000
-```
+## Deploy
+1. In Cloudflare Dashboard open Workers & Pages → Create application → Workers Builds.
+2. Connect GitHub and select DanilVibe/dantube, branch main.
+3. Deploy using the repository's `wrangler.jsonc`.
+4. In the deployed Worker settings, add a secret named `OWNER_KEY` with a long random value. Do not publish or share it.
+5. Confirm the Worker has the AI binding named `AI` (declared in wrangler.jsonc). The model is `@cf/meta/llama-3.1-8b-instruct-fast`.
+6. Open the `workers.dev` URL and enter the OWNER_KEY in the Owner Access box.
 
-## Prototype status
-The current version provides a 3D office interface, a 30-role roster across seven departments, an API-backed task inbox and a dashboard. Agent activity shown in this prototype is illustrative. Live autonomous model execution, persistent memory, background workers and Telegram reporting must be configured before this can operate as a real autonomous company.
+No Render service is used. No Render config is required for this deployment.
 
-External actions, spending, publishing and destructive operations must remain behind owner approval.
+## Important limits
+This is event-driven AI orchestration: agents run when the owner submits a task. It does not keep 30 model sessions running continuously. A CEO plans each task, up to three specialist agents produce work, and the CEO combines the reports. Cloudflare Workers AI has a daily free allocation; requests stop when the account's free quota is exhausted. Check the current dashboard for usage and billing.
+
+The app does not execute external actions such as purchases, publishing, sending messages, account changes, or destructive operations. It produces plans and deliverables for owner review.
