@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MUHA AI COMPANY</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#07101c;color:#e9f4ff;font:14px Inter,system-ui,sans-serif}
+header{padding:18px 24px;border-bottom:1px solid #20354b;letter-spacing:3px;font-weight:800;background:#0b1726}
+main{max-width:1400px;margin:auto;padding:22px;display:grid;grid-template-columns:1fr 320px;gap:16px}
+h1{font-size:24px;margin:5px 0}.muted{color:#8ba1b8}.eyebrow{color:#62d7ec;font-size:10px;letter-spacing:2px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:18px 0}.card{background:#0d1a2a;border:1px solid #20364e;border-radius:13px;padding:15px}.num{font-size:27px;font-weight:800;margin:6px 0}
+.scene{height:490px;border:1px solid #285070;border-radius:15px;overflow:hidden;background:radial-gradient(ellipse,#183b58,#091523 70%);position:relative}
+canvas{width:100%;height:100%;display:block}.hud{position:absolute;top:15px;left:16px;color:#8edcf0;font-size:11px;letter-spacing:2px}
+.side{display:flex;flex-direction:column;gap:12px}.agent,.task{padding:10px 0;border-bottom:1px solid #20334a}.agent b,.task b{display:block;font-size:12px}.agent small,.task small{color:#91a7bc;font-size:10px}
+.command{margin-top:15px}.command input{width:75%;background:#07111d;border:1px solid #29455f;padding:12px;color:white;border-radius:8px}.command button{padding:12px 17px;background:#237ab8;color:white;border:0;border-radius:8px;font-weight:700}
+@media(max-width:850px){main{grid-template-columns:1fr;padding:12px}.stats{grid-template-columns:repeat(2,1fr)}.scene{height:390px}}
+</style></head>
+<body><header>MUHA <span style="color:#63d8ec">AI COMPANY</span> <small style="float:right;color:#5ee0a4;font-size:10px">● HEADQUARTERS ONLINE</small></header>
+<main><section><div class="eyebrow">MISSION CONTROL / EXECUTIVE OVERVIEW</div><h1>Главный офис</h1><div class="muted">Центр управления виртуальной компанией</div>
+<div class="stats"><div class="card">СОТРУДНИКИ<div class="num" id="count">30</div><small>в штате</small></div><div class="card">АКТИВНЫЕ<div class="num">08</div><small>демо-статус</small></div><div class="card">ЗАДАЧИ<div class="num" id="tasksCount">04</div><small>в системе</small></div><div class="card">ОТДЕЛЫ<div class="num">07</div><small>организационных</small></div></div>
+<div class="scene"><canvas id="office"></canvas><div class="hud">3D OFFICE ENVIRONMENT · FLOOR 01</div></div>
+<div class="card command"><div class="eyebrow">DIRECTIVE TO AI CEO</div><p><input id="directive" placeholder="Поручение главному директору…"> <button id="send">ОТПРАВИТЬ</button></p><small class="muted">В этой версии поручение записывается в прототипную очередь. Реальное исполнение ИИ ещё не подключено.</small></div></section>
+<aside class="side"><div class="card"><b>КОМАНДНЫЙ СОСТАВ</b><div id="agents"></div></div><div class="card"><b>АКТИВНЫЕ МИССИИ</b><div id="tasks"></div></div></aside></main>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+const c=document.querySelector('#office'),r=new THREE.WebGLRenderer({canvas:c,antialias:true});r.setPixelRatio(Math.min(devicePixelRatio,2));
+const s=new THREE.Scene();s.background=new THREE.Color(0x0a1725);const cam=new THREE.PerspectiveCamera(42,1,.1,100);cam.position.set(12,10,15);
+s.add(new THREE.HemisphereLight(0x9bdcff,0x101827,2));let l=new THREE.DirectionalLight(0x8bcfff,2);l.position.set(5,12,8);s.add(l);
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(22,16),new THREE.MeshStandardMaterial({color:0x10243a,metalness:.4,roughness:.7}));floor.rotation.x=-Math.PI/2;s.add(floor);
+let grid=new THREE.GridHelper(22,22,0x286080,0x18364e);grid.position.y=.01;s.add(grid);
+function cube(w,h,d,x,y,z,color){let m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color,metalness:.3,roughness:.45}));m.position.set(x,y,z);s.add(m);return m}
+cube(8,.15,5,0,.2,0,0x1b3851);cube(8,.15,.15,0,2.5,-2.5,0x245273);
+let nodes=[];for(let i=0;i<30;i++){let a=i*2.399,rad=2.5+(i%4)*.65,x=Math.cos(a)*rad,z=Math.sin(a)*rad;cube(1.2,.12,.65,x,.75,z,0x234966);let orb=new THREE.Mesh(new THREE.SphereGeometry(.09,14,12),new THREE.MeshStandardMaterial({color:i<8?0x5be0a0:0x4b9edb,emissive:0x164d68,emissiveIntensity:1.5}));orb.position.set(x,.95,z);s.add(orb);nodes.push(orb)}
+let dragging=false,px=0,rot=0;c.onpointerdown=e=>{dragging=true;px=e.clientX};onpointerup=()=>dragging=false;c.onpointermove=e=>{if(dragging){rot+=(e.clientX-px)*.009;px=e.clientX}};
+function resize(){let w=c.clientWidth,h=c.clientHeight;r.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}new ResizeObserver(resize).observe(c);resize();
+function loop(t){requestAnimationFrame(loop);cam.position.set(Math.sin(rot)*18,10,Math.cos(rot)*18);cam.lookAt(0,.3,0);nodes.forEach((n,i)=>n.position.y=.95+Math.sin(t*.001+i)*.05);r.render(s,cam)}loop(0);
+</script>
+<script>
+async function refresh(){let s=await(await fetch('/api/state')).json();document.querySelector('#count').textContent=s.agents.length;document.querySelector('#tasksCount').textContent=s.tasks.length;document.querySelector('#agents').innerHTML=s.agents.slice(0,10).map(a=>'<div class="agent"><b>'+a.name+'</b><small>'+a.department+' · '+a.status+'</small></div>').join('');document.querySelector('#tasks').innerHTML=s.tasks.slice(0,8).map(t=>'<div class="task"><b>'+t.title+'</b><small>'+t.owner+' · '+t.status+'</small></div>').join('')}
+refresh();document.querySelector('#send').onclick=async()=>{let i=document.querySelector('#directive'),title=i.value.trim();if(!title)return;await fetch('/api/tasks',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title})});i.value='';refresh();alert('Поручение записано в прототипную очередь.')};
+</script></body></html>
