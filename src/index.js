@@ -74,6 +74,18 @@ export class OfficeState extends DurableObject {
         return json({ error: String(error?.message || error) }, 503);
       }
     }
+    if (url.pathname === "/artifact" && request.method === "GET") {
+      const task = state.tasks.find(t => t.id === url.searchParams.get("id"));
+      if (!task || !task.artifact || !task.artifact.content) return json({ error: "Файл ещё не создан или не найден." }, 404);
+      return new Response(task.artifact.content, {
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "content-disposition": "attachment; filename=muha-deliverable.html",
+          "cache-control": "no-store",
+          "x-content-type-options": "nosniff"
+        }
+      });
+    }
     if (url.pathname === "/task" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const title = String(body.title || "").trim().slice(0, 1000);
@@ -161,6 +173,24 @@ export class OfficeState extends DurableObject {
       task = state.tasks.find(t => t.id === taskId);
       if (!task) return;
       task.result = final;
+      const needsWebsite = /сайт|лендинг|html|website|landing page/i.test(task.title);
+      if (needsWebsite) {
+        const source = await this.callModel(
+          "Ты — senior frontend engineer. Создай готовый одностраничный сайт по задаче ниже. Верни ТОЛЬКО полный HTML-документ, начиная с <!doctype html>, без markdown-ограждений и пояснений. Весь CSS и JavaScript должны быть внутри одного файла. Сайт должен быть адаптивным, визуально законченным, доступным и работать без сборки. Не утверждай, что он опубликован. Весь видимый текст — на русском.\nЗадача: " + task.title +
+          "\nКонтекст команды: " + previous.slice(0, 5000), 3000
+        );
+        const html = String(source || "").trim();
+        if (/^<!doctype html>/i.test(html) && /<\\/html>/i.test(html) && html.length > 500) {
+          task.artifact = { filename: "muha-studio.html", content: html, type: "text/html", createdAt: new Date().toISOString() };
+          task.result += "\n\nСоздан готовый HTML-файл. Скачай его кнопкой «Скачать сайт». Он пока не опубликован в интернете.";
+        } else {
+          task.status = "needs_tools";
+          task.result += "\n\nКод сайта не прошёл проверку целостности. Файл не создан, задача не считается выполненной.";
+          state.activity.unshift({ at: new Date().toISOString(), text: "Website artifact validation failed for " + task.id });
+          await this.save(state);
+          return;
+        }
+      }
       task.status = "completed";
       task.completedAt = new Date().toISOString();
       state.activity.unshift({ at: new Date().toISOString(), text: "CEO delivered final report for " + task.id });
