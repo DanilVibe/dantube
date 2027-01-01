@@ -47,6 +47,9 @@ export class OfficeState extends DurableObject {
     super(ctx, env);
     this.ctx = ctx;
     this.env = env;
+    // Keep model-heavy jobs sequential inside this Durable Object to avoid
+    // overlapping state writes and bursts of Workers AI requests.
+    this.processing = Promise.resolve();
   }
   async load() {
     return await this.ctx.storage.get("state") || {
@@ -115,7 +118,10 @@ export class OfficeState extends DurableObject {
       state.tasks.unshift(task);
       state.activity.unshift({ at: new Date().toISOString(), text: "CEO received: " + title });
       await this.save(state);
-      this.ctx.waitUntil(this.processTask(task.id));
+      this.processing = this.processing
+        .catch(() => undefined)
+        .then(() => this.processTask(task.id));
+      this.ctx.waitUntil(this.processing);
       return json({ accepted: true, task });
     }
     if (url.pathname === "/task" && request.method === "DELETE") {
