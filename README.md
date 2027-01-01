@@ -23,7 +23,7 @@ The 3D staff movement and ambient office messages are visual simulation. They ar
 
 The application does not publish generated websites or perform external actions such as purchases, sending messages, account changes, or deployments. Generated files and reports require owner review.
 
-Task execution is sequential per Durable Object and driven by persisted alarms rather than an in-memory promise queue. If an execution is interrupted, a non-terminal task is retried from the beginning. Because model calls are external operations, a crash during inference can cause that inference to be repeated; this is at-least-once recovery, not exactly-once execution.
+Task execution is sequential per Durable Object and driven by persisted alarms rather than an in-memory promise queue. If an execution is interrupted, a non-terminal task is retried from the beginning after a 45-minute progress lease expires. A still-active task is not started twice just because a watchdog alarm fires. Because model calls are external operations, a crash during inference can cause that inference to be repeated; this is at-least-once recovery, not exactly-once execution.
 
 ## Architecture
 

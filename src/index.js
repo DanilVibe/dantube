@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { recoverInterruptedTasks } from "./task-queue.js";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 const ROSTER = [
@@ -130,14 +131,12 @@ export class OfficeState extends DurableObject {
   }
   async alarm() {
     let state = await this.load();
-    // Recover tasks interrupted after they were claimed by an earlier alarm.
-    // Model inference can repeat after a crash, so delivery is at-least-once.
-    for (const task of state.tasks) {
-      if (["planning", "in_progress", "review"].includes(task.status)) {
-        task.status = "queued";
-        task.recoveryCount = (task.recoveryCount || 0) + 1;
-        task.lastRecoveredAt = new Date().toISOString();
-      }
+    // Do not start a second task while a previous task is still inside a slow
+    // model call. Recover only after its persisted progress lease has expired.
+    const recovery = recoverInterruptedTasks(state);
+    if (recovery.activeTask) {
+      await this.ctx.storage.setAlarm(Date.now() + 10 * 60 * 1000);
+      return;
     }
     const next = state.tasks
       .filter(task => task.status === "queued")
@@ -163,6 +162,7 @@ export class OfficeState extends DurableObject {
     if (!task) return;
     try {
       task.status = "planning";
+      task.lastProgressAt = new Date().toISOString();
       state.activity.unshift({ at: new Date().toISOString(), text: "AI CEO is breaking down: " + task.title });
       await this.save(state);
 
@@ -189,6 +189,7 @@ export class OfficeState extends DurableObject {
       }
       task.steps = [];
       task.status = "in_progress";
+      task.lastProgressAt = new Date().toISOString();
       task.plan = String(plan.summary || "Директор распределил работу между специалистами.");
       await this.save(state);
 
@@ -200,6 +201,7 @@ export class OfficeState extends DurableObject {
         const agent = AGENTS.find(a => a.name === step.agent);
         const liveAgent = state.agents.find(a => a.name === step.agent);
         if (liveAgent) { liveAgent.status = "working"; liveAgent.task = step.objective; }
+        task.lastProgressAt = new Date().toISOString();
         state.activity.unshift({ at: new Date().toISOString(), text: step.agent + " started work." });
         await this.save(state);
 
@@ -223,6 +225,8 @@ export class OfficeState extends DurableObject {
       task = state.tasks.find(t => t.id === taskId);
       if (!task) return;
       task.status = "review";
+      task.lastProgressAt = new Date().toISOString();
+      await this.save(state);
       const final = cleanText(await this.callModel(
         "Ты — CEO MUHA AI COMPANY. Подготовь владельцу итог ТОЛЬКО на русском языке. Не показывай внутренние рассуждения, повторы, шаблонные инструкции и отчёты ради отчётов. Структура ответа: 1) «Результат» — конкретный ответ; 2) «Что сделано» — только реально выполненное внутри этой задачи; 3) «Что осталось» — ограничения или необходимые проверки; 4) «Следующий шаг» — одно конкретное действие, если оно нужно. Если специалисты не получили фактических данных или не смогли выполнить работу, скажи это прямо и не выдавай план действий за готовый результат. Не утверждай, что код опубликован, файлы изменены, покупки совершены или внешние действия выполнены без подтверждения. Пиши кратко и понятно, без английских заголовков.\nЗадача владельца: " +
         task.title + "\nПлан CEO: " + task.plan + "\nРезультаты специалистов:\n" + previous, 700
@@ -231,6 +235,7 @@ export class OfficeState extends DurableObject {
       task = state.tasks.find(t => t.id === taskId);
       if (!task) return;
       task.result = final;
+      task.lastProgressAt = new Date().toISOString();
       const needsWebsite = /сайт|лендинг|html|website|landing page/i.test(task.title);
       if (needsWebsite) {
         const source = await this.callModel(

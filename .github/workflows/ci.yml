@@ -20,6 +20,8 @@ jobs:
           node-version: "22"
       - name: Check Worker JavaScript syntax
         run: node --check src/index.js
+      - name: Run task queue recovery tests
+        run: node --test tests/*.test.js
       - name: Check frontend JavaScript syntax
         run: |
           node --input-type=module <<'NODE'
