@@ -35,7 +35,7 @@ export class OfficeState extends DurableObject {
   async load() {
     return await this.ctx.storage.get("state") || {
       company: "MUHA AI COMPANY", agents: AGENTS,
-      tasks: [], activity: [{ at: new Date().toISOString(), text: "MUHA AI COMPANY control room initialized." }]
+      tasks: [], activity: [{ at: new Date().toISOString(), text: "MUHA AI COMPANY control room initialized." }], chat: []
     };
   }
   async save(state) { await this.ctx.storage.put("state", state); }
@@ -48,6 +48,32 @@ export class OfficeState extends DurableObject {
     const url = new URL(request.url);
     const state = await this.load();
     if (url.pathname === "/state" && request.method === "GET") return json(state);
+    if (url.pathname === "/chat" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const message = String(body.message || "").trim().slice(0, 3000);
+      if (!message) return json({ error: "Введите сообщение." }, 400);
+      state.chat = Array.isArray(state.chat) ? state.chat : [];
+      state.chat.push({ role: "user", text: message, at: new Date().toISOString() });
+      const history = state.chat.slice(-10).map(m => (m.role === "user" ? "Владелец" : "CEO") + ": " + m.text).join("\\n");
+      try {
+        const reply = await this.callModel(
+          "Ты — AI CEO компании MUHA AI COMPANY. Общайся с владельцем на русском языке, естественно, профессионально и кратко. Это живой рабочий чат, а не отчёт. Отвечай прямо на вопрос, учитывай контекст последних сообщений. Если владелец поручает задачу, предложи создать отдельную задачу через кнопку «В работу» в интерфейсе; не заявляй, что уже выполнил внешние действия. Не выдумывай доступ к интернету, файлам, аккаунтам или инструментам. Если информации недостаточно, задай один конкретный вопрос. Не используй английские заголовки.\n\nИстория диалога:\n" + history + "\nCEO:",
+          650
+        );
+        state = await this.load();
+        state.chat = Array.isArray(state.chat) ? state.chat : [];
+        state.chat.push({ role: "assistant", text: String(reply).trim(), at: new Date().toISOString() });
+        state.chat = state.chat.slice(-80);
+        await this.save(state);
+        return json({ reply: String(reply).trim(), chat: state.chat });
+      } catch (error) {
+        state = await this.load();
+        state.chat = Array.isArray(state.chat) ? state.chat : [];
+        state.chat.push({ role: "assistant", text: "Не удалось получить ответ: " + String(error?.message || error), at: new Date().toISOString() });
+        await this.save(state);
+        return json({ error: String(error?.message || error) }, 503);
+      }
+    }
     if (url.pathname === "/task" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const title = String(body.title || "").trim().slice(0, 1000);
