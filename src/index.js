@@ -47,9 +47,6 @@ export class OfficeState extends DurableObject {
     super(ctx, env);
     this.ctx = ctx;
     this.env = env;
-    // Keep model-heavy jobs sequential inside this Durable Object to avoid
-    // overlapping state writes and bursts of Workers AI requests.
-    this.processing = Promise.resolve();
   }
   async load() {
     return await this.ctx.storage.get("state") || {
@@ -118,10 +115,8 @@ export class OfficeState extends DurableObject {
       state.tasks.unshift(task);
       state.activity.unshift({ at: new Date().toISOString(), text: "CEO received: " + title });
       await this.save(state);
-      this.processing = this.processing
-        .catch(() => undefined)
-        .then(() => this.processTask(task.id));
-      this.ctx.waitUntil(this.processing);
+      // The alarm is durable: queued work survives an isolate restart.
+      await this.ctx.storage.setAlarm(Date.now() + 1000);
       return json({ accepted: true, task });
     }
     if (url.pathname === "/task" && request.method === "DELETE") {
@@ -132,6 +127,35 @@ export class OfficeState extends DurableObject {
       return json({ ok: true, state });
     }
     return json({ error: "Not found" }, 404);
+  }
+  async alarm() {
+    let state = await this.load();
+    // Recover tasks interrupted after they were claimed by an earlier alarm.
+    // Model inference can repeat after a crash, so delivery is at-least-once.
+    for (const task of state.tasks) {
+      if (["planning", "in_progress", "review"].includes(task.status)) {
+        task.status = "queued";
+        task.recoveryCount = (task.recoveryCount || 0) + 1;
+        task.lastRecoveredAt = new Date().toISOString();
+      }
+    }
+    const next = state.tasks
+      .filter(task => task.status === "queued")
+      .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))[0];
+    if (!next) {
+      await this.ctx.storage.deleteAlarm();
+      return;
+    }
+    // Keep a watchdog alarm in case this execution is interrupted.
+    await this.ctx.storage.setAlarm(Date.now() + 10 * 60 * 1000);
+    await this.save(state);
+    await this.processTask(next.id);
+    state = await this.load();
+    if (state.tasks.some(task => task.status === "queued")) {
+      await this.ctx.storage.setAlarm(Date.now() + 1000);
+    } else {
+      await this.ctx.storage.deleteAlarm();
+    }
   }
   async processTask(taskId) {
     let state = await this.load();

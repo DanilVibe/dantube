@@ -9,6 +9,7 @@ MUHA AI COMPANY is an experimental, owner-operated AI workspace built on Cloudfl
 - Private owner access protected by the `OWNER_KEY` Worker secret.
 - AI CEO chat powered by Cloudflare Workers AI.
 - Task intake and persistent task history in a Durable Object SQLite database.
+- A durable alarm-backed task queue that resumes queued or interrupted tasks after a Worker isolate restart.
 - For each task, the AI CEO creates a short plan and assigns up to three role-based specialist prompts.
 - A final model call combines the specialist outputs into a report.
 - Website tasks can produce a downloadable single-file HTML artifact when the generated document passes basic structural checks.
@@ -21,6 +22,8 @@ The 30 listed employees are **role profiles**, not 30 independent, continuously 
 The 3D staff movement and ambient office messages are visual simulation. They are not evidence that an agent is working. Real task status is based on the task-processing code and stored results.
 
 The application does not publish generated websites or perform external actions such as purchases, sending messages, account changes, or deployments. Generated files and reports require owner review.
+
+Task execution is sequential per Durable Object and driven by persisted alarms rather than an in-memory promise queue. If an execution is interrupted, a non-terminal task is retried from the beginning. Because model calls are external operations, a crash during inference can cause that inference to be repeated; this is at-least-once recovery, not exactly-once execution.
 
 ## Architecture
 
