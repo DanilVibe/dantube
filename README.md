@@ -1,26 +1,65 @@
-# MUHA AI COMPANY — Cloudflare edition
+# MUHA AI COMPANY
 
-This repository is configured for Cloudflare Workers Builds (Git-connected deployment).
+MUHA AI COMPANY is an experimental, owner-operated AI workspace built on Cloudflare Workers, Workers AI, and Durable Objects. It combines a Russian-language AI CEO chat, task orchestration, a persistent task journal, and a 3D office interface.
 
-## Included
-- Three.js 3D headquarters UI, mobile responsive.
-- 30-role roster across 7 departments.
-- AI CEO task planning and delegation to specialist roles.
-- Specialist reports and CEO synthesis using Cloudflare Workers AI.
-- Durable Object SQLite storage for task history and activity.
-- Owner-key protection for API actions.
+> **Project status:** experimental prototype under active development. It is not a production-ready autonomous company and is not equivalent to ChatGPT, Claude, or a fully independent multi-agent platform.
 
-## Deploy
-1. In Cloudflare Dashboard open Workers & Pages → Create application → Workers Builds.
-2. Connect GitHub and select DanilVibe/dantube, branch main.
-3. Deploy using the repository's `wrangler.jsonc`.
-4. In the deployed Worker settings, add a secret named `OWNER_KEY` with a long random value. Do not publish or share it.
-5. Confirm the Worker has the AI binding named `AI` (declared in wrangler.jsonc). The model is `@cf/meta/llama-3.1-8b-instruct-fast`.
-6. Open the `workers.dev` URL and enter the OWNER_KEY in the Owner Access box.
+## Current capabilities
 
-No Render service is used. No Render config is required for this deployment.
+- Private owner access protected by the `OWNER_KEY` Worker secret.
+- AI CEO chat powered by Cloudflare Workers AI.
+- Task intake and persistent task history in a Durable Object SQLite database.
+- For each task, the AI CEO creates a short plan and assigns up to three role-based specialist prompts.
+- A final model call combines the specialist outputs into a report.
+- Website tasks can produce a downloadable single-file HTML artifact when the generated document passes basic structural checks.
+- A 3D office interface shows the 30-role roster across seven departments.
 
-## Important limits
-This is event-driven AI orchestration: agents run when the owner submits a task. It does not keep 30 model sessions running continuously. A CEO plans each task, up to three specialist agents produce work, and the CEO combines the reports. Cloudflare Workers AI has a daily free allocation; requests stop when the account's free quota is exhausted. Check the current dashboard for usage and billing.
+## Important architecture limits
 
-The app does not execute external actions such as purchases, publishing, sending messages, account changes, or destructive operations. It produces plans and deliverables for owner review.
+The 30 listed employees are **role profiles**, not 30 independent, continuously running AI agents. The current implementation calls one configured Workers AI model sequentially with different role prompts. There is no independent agent memory, separate model session per employee, autonomous background workforce, web search, code execution, or access to the owner's external accounts.
+
+The 3D staff movement and ambient office messages are visual simulation. They are not evidence that an agent is working. Real task status is based on the task-processing code and stored results.
+
+The application does not publish generated websites or perform external actions such as purchases, sending messages, account changes, or deployments. Generated files and reports require owner review.
+
+## Architecture
+
+- **Cloudflare Worker:** API routing and owner-key verification.
+- **Workers AI:** model inference using `@cf/meta/llama-3.1-8b-instruct-fast`.
+- **Durable Object SQLite:** persistent office state, task history, chat, and artifacts.
+- **Static assets:** responsive web interface and Three.js 3D office.
+
+The active Cloudflare entry point is `src/index.js`; deployment configuration is `wrangler.jsonc`.
+
+The repository also retains an older FastAPI/Render prototype (`app.py`, `static/`, and `render.yaml`). Those files are not the active Cloudflare implementation and are not the recommended deployment path.
+
+## Deploy to Cloudflare
+
+1. Open Cloudflare Dashboard → Workers & Pages → Create application → Workers Builds.
+2. Connect GitHub and select `DanilVibe/dantube`, branch `main` (or your own test branch).
+3. Use the repository's `wrangler.jsonc` configuration.
+4. Add a Worker secret named `OWNER_KEY` containing a long random value. Never commit this secret.
+5. Confirm the Worker has the AI binding named `AI` and Durable Object binding `OFFICE`, as declared in `wrangler.jsonc`.
+6. Open the deployed `workers.dev` URL and enter the owner key in the access panel.
+
+For local development, install Wrangler and use `npx wrangler dev`. Keep local secrets in `.dev.vars`, which is ignored by Git.
+
+## Configuration and privacy
+
+| Setting | Purpose |
+| --- | --- |
+| `OWNER_KEY` | Required Worker secret for protected API routes |
+| `AI` | Workers AI binding declared in `wrangler.jsonc` |
+| `OFFICE` | Durable Object binding declared in `wrangler.jsonc` |
+
+The browser stores the owner key in local storage on the device where it is entered. Do not use a shared or untrusted device. Do not share screenshots containing the key.
+
+Task text and chat messages are sent to the configured Workers AI model for processing and stored in the Durable Object state. Do not submit passwords, payment details, private keys, or sensitive personal information.
+
+## Development checks
+
+GitHub Actions checks JavaScript syntax and runs a Wrangler dry-run build. These checks do not deploy the Worker and do not prove that the Cloudflare account has the required bindings, secrets, or available AI quota.
+
+## License
+
+This project is licensed under the MIT License. See [LICENSE](LICENSE).
