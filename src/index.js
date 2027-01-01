@@ -143,7 +143,7 @@ export class OfficeState extends DurableObject {
       }
       task.steps = [];
       task.status = "in_progress";
-      task.plan = String(plan.summary || "CEO delegated work to selected specialists.");
+      task.plan = String(plan.summary || "Директор распределил работу между специалистами.");
       await this.save(state);
 
       let previous = "";
@@ -192,10 +192,10 @@ export class OfficeState extends DurableObject {
           "\nКонтекст команды: " + previous.slice(0, 5000), 3000
         );
         let html = String(source || "").trim();
-        html = html.replace(/^\`\`\`(?:html)?\\s*/i, "").replace(/\\s*\`\`\`$/, "").trim();
+        html = html.replace(/^\`\`\`(?:html)?\s*/i, "").replace(/\s*\`\`\`$/, "").trim();
         const doctypeAt = html.search(/<!doctype html>/i);
         if (doctypeAt > 0) html = html.slice(doctypeAt);
-        const validHtml = /^<!doctype html>/i.test(html) && /<html[\\s>]/i.test(html) && /<head[\\s>]/i.test(html) && /<body[\\s>]/i.test(html) && /<\\/html>\\s*$/i.test(html) && html.length > 500;
+        const validHtml = /^<!doctype html>/i.test(html) && /<html[\s>]/i.test(html) && /<head[\s>]/i.test(html) && /<body[\s>]/i.test(html) && /<\\/html>\s*$/i.test(html) && html.length > 500;
         if (validHtml) {
           task.artifact = { filename: "muha-studio.html", content: html, type: "text/html", createdAt: new Date().toISOString() };
           task.result += "\n\nСоздан готовый HTML-файл. Скачай его кнопкой «Скачать сайт». Он пока не опубликован в интернете.";
