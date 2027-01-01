@@ -1,4 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
+import { recoverInterruptedTasks } from "./task-queue.js";
+import { boundState } from "./state-limits.js";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 const ROSTER = [
@@ -54,7 +56,22 @@ export class OfficeState extends DurableObject {
       tasks: [], activity: [{ at: new Date().toISOString(), text: "MUHA AI COMPANY control room initialized." }], chat: []
     };
   }
-  async save(state) { await this.ctx.storage.put("state", state); }
+  async save(state) {
+    const removed = boundState(state);
+    // Store generated files separately so they do not inflate every state read.
+    for (const task of state.tasks) {
+      if (task.artifact?.content) {
+        await this.ctx.storage.put("artifact:" + task.id, task.artifact.content);
+        task.artifact = {
+          filename: task.artifact.filename || "muha-deliverable.html",
+          type: task.artifact.type || "text/html",
+          createdAt: task.artifact.createdAt || new Date().toISOString()
+        };
+      }
+    }
+    await Promise.all(removed.map(task => this.ctx.storage.delete("artifact:" + task.id)));
+    await this.ctx.storage.put("state", state);
+  }
   async callModel(prompt, max_tokens = 500) {
     if (!this.env.AI) throw new Error("Workers AI binding is missing. Add AI binding named AI in Cloudflare.");
     const result = await this.env.AI.run(MODEL, { prompt, max_tokens, temperature: 0.35 });
@@ -70,6 +87,10 @@ export class OfficeState extends DurableObject {
       if (!message) return json({ error: "Введите сообщение." }, 400);
       state.chat = Array.isArray(state.chat) ? state.chat : [];
       state.chat.push({ role: "user", text: message, at: new Date().toISOString() });
+      state.chat = state.chat.slice(-80);
+      // Persist the owner's message before inference so a model/quota failure
+      // does not silently erase the message from the conversation history.
+      await this.save(state);
       const history = state.chat.slice(-10).map(m => (m.role === "user" ? "Владелец" : "CEO") + ": " + m.text).join("\\n");
       try {
         const reply = await this.callModel(
@@ -92,8 +113,10 @@ export class OfficeState extends DurableObject {
     }
     if (url.pathname === "/artifact" && request.method === "GET") {
       const task = state.tasks.find(t => t.id === url.searchParams.get("id"));
-      if (!task || !task.artifact || !task.artifact.content) return json({ error: "Файл ещё не создан или не найден." }, 404);
-      return new Response(task.artifact.content, {
+      if (!task || !task.artifact) return json({ error: "Файл ещё не создан или не найден." }, 404);
+      const content = await this.ctx.storage.get("artifact:" + task.id) || task.artifact.content;
+      if (!content) return json({ error: "Файл ещё не создан или не найден." }, 404);
+      return new Response(content, {
         headers: {
           "content-type": "text/html; charset=utf-8",
           "content-disposition": "attachment; filename=muha-deliverable.html",
@@ -115,17 +138,47 @@ export class OfficeState extends DurableObject {
       state.tasks.unshift(task);
       state.activity.unshift({ at: new Date().toISOString(), text: "CEO received: " + title });
       await this.save(state);
-      this.ctx.waitUntil(this.processTask(task.id));
+      // The alarm is durable: queued work survives an isolate restart.
+      await this.ctx.storage.setAlarm(Date.now() + 1000);
       return json({ accepted: true, task });
     }
     if (url.pathname === "/task" && request.method === "DELETE") {
       const body = await request.json().catch(() => ({}));
-      const next = state.tasks.filter(t => t.id !== body.id);
-      state.tasks = next;
+      const existing = state.tasks.find(t => t.id === body.id);
+      state.tasks = state.tasks.filter(t => t.id !== body.id);
+      if (existing) await this.ctx.storage.delete("artifact:" + existing.id);
       await this.save(state);
       return json({ ok: true, state });
     }
     return json({ error: "Not found" }, 404);
+  }
+  async alarm() {
+    let state = await this.load();
+    // Do not start a second task while a previous task is still inside a slow
+    // model call. Recover only after its persisted progress lease has expired.
+    const recovery = recoverInterruptedTasks(state);
+    if (recovery.activeTask) {
+      if (recovery.recovered.length) await this.save(state);
+      await this.ctx.storage.setAlarm(Date.now() + 10 * 60 * 1000);
+      return;
+    }
+    const next = state.tasks
+      .filter(task => task.status === "queued")
+      .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)))[0];
+    if (!next) {
+      await this.ctx.storage.deleteAlarm();
+      return;
+    }
+    // Keep a watchdog alarm in case this execution is interrupted.
+    await this.ctx.storage.setAlarm(Date.now() + 10 * 60 * 1000);
+    await this.save(state);
+    await this.processTask(next.id);
+    state = await this.load();
+    if (state.tasks.some(task => task.status === "queued")) {
+      await this.ctx.storage.setAlarm(Date.now() + 1000);
+    } else {
+      await this.ctx.storage.deleteAlarm();
+    }
   }
   async processTask(taskId) {
     let state = await this.load();
@@ -133,6 +186,7 @@ export class OfficeState extends DurableObject {
     if (!task) return;
     try {
       task.status = "planning";
+      task.lastProgressAt = new Date().toISOString();
       state.activity.unshift({ at: new Date().toISOString(), text: "AI CEO is breaking down: " + task.title });
       await this.save(state);
 
@@ -159,6 +213,7 @@ export class OfficeState extends DurableObject {
       }
       task.steps = [];
       task.status = "in_progress";
+      task.lastProgressAt = new Date().toISOString();
       task.plan = String(plan.summary || "Директор распределил работу между специалистами.");
       await this.save(state);
 
@@ -170,6 +225,7 @@ export class OfficeState extends DurableObject {
         const agent = AGENTS.find(a => a.name === step.agent);
         const liveAgent = state.agents.find(a => a.name === step.agent);
         if (liveAgent) { liveAgent.status = "working"; liveAgent.task = step.objective; }
+        task.lastProgressAt = new Date().toISOString();
         state.activity.unshift({ at: new Date().toISOString(), text: step.agent + " started work." });
         await this.save(state);
 
@@ -193,6 +249,8 @@ export class OfficeState extends DurableObject {
       task = state.tasks.find(t => t.id === taskId);
       if (!task) return;
       task.status = "review";
+      task.lastProgressAt = new Date().toISOString();
+      await this.save(state);
       const final = cleanText(await this.callModel(
         "Ты — CEO MUHA AI COMPANY. Подготовь владельцу итог ТОЛЬКО на русском языке. Не показывай внутренние рассуждения, повторы, шаблонные инструкции и отчёты ради отчётов. Структура ответа: 1) «Результат» — конкретный ответ; 2) «Что сделано» — только реально выполненное внутри этой задачи; 3) «Что осталось» — ограничения или необходимые проверки; 4) «Следующий шаг» — одно конкретное действие, если оно нужно. Если специалисты не получили фактических данных или не смогли выполнить работу, скажи это прямо и не выдавай план действий за готовый результат. Не утверждай, что код опубликован, файлы изменены, покупки совершены или внешние действия выполнены без подтверждения. Пиши кратко и понятно, без английских заголовков.\nЗадача владельца: " +
         task.title + "\nПлан CEO: " + task.plan + "\nРезультаты специалистов:\n" + previous, 700
@@ -201,6 +259,7 @@ export class OfficeState extends DurableObject {
       task = state.tasks.find(t => t.id === taskId);
       if (!task) return;
       task.result = final;
+      task.lastProgressAt = new Date().toISOString();
       const needsWebsite = /сайт|лендинг|html|website|landing page/i.test(task.title);
       if (needsWebsite) {
         const source = await this.callModel(
