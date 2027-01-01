@@ -63,7 +63,7 @@ Task text and chat messages are sent to the configured Workers AI model for proc
 
 ## Development checks
 
-GitHub Actions checks JavaScript syntax and runs a Wrangler dry-run build. These checks do not deploy the Worker and do not prove that the Cloudflare account has the required bindings, secrets, or available AI quota.
+GitHub Actions checks Worker and frontend JavaScript syntax, runs the task-queue recovery and state-retention unit tests with Node.js, and runs a Wrangler dry-run build. These checks do not deploy the Worker and do not prove that the Cloudflare account has the required bindings, secrets, or available AI quota.
 
 ## License
 
