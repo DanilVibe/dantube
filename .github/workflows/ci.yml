@@ -1,0 +1,43 @@
+name: Worker CI
+
+on:
+  push:
+    branches: [main, muha-open-source-prep]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check Worker JavaScript syntax
+        run: node --check src/index.js
+      - name: Check frontend JavaScript syntax
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const html = fs.readFileSync('public/index.html', 'utf8');
+          const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)];
+          let index = 0;
+          for (const [, attrs, code] of scripts) {
+            if (!code.trim()) continue;
+            const module = /type=["']module["']/i.test(attrs);
+            const file = `/tmp/muha-inline-${index++}.${module ? 'mjs' : 'js'}`;
+            fs.writeFileSync(file, code);
+            process.stdout.write(`Checking ${file}\n`);
+          }
+          NODE
+          for file in /tmp/muha-inline-*; do
+            [ -f "$file" ] || continue
+            node --check "$file"
+          done
+      - name: Validate Wrangler build without deploying
+        run: npx --yes wrangler@4 deploy --dry-run --outdir=/tmp/muha-worker-build
