@@ -55,7 +55,26 @@ export class OfficeState extends DurableObject {
       tasks: [], activity: [{ at: new Date().toISOString(), text: "MUHA AI COMPANY control room initialized." }], chat: []
     };
   }
-  async save(state) { await this.ctx.storage.put("state", state); }
+  async save(state) {
+    state.tasks = Array.isArray(state.tasks) ? state.tasks : [];
+    state.activity = Array.isArray(state.activity) ? state.activity.slice(0, 200) : [];
+    state.chat = Array.isArray(state.chat) ? state.chat.slice(-80) : [];
+    // Store generated files separately so they do not inflate every state read.
+    for (const task of state.tasks) {
+      if (task.artifact?.content) {
+        await this.ctx.storage.put("artifact:" + task.id, task.artifact.content);
+        task.artifact = {
+          filename: task.artifact.filename || "muha-deliverable.html",
+          type: task.artifact.type || "text/html",
+          createdAt: task.artifact.createdAt || new Date().toISOString()
+        };
+      }
+    }
+    const removed = state.tasks.slice(100);
+    state.tasks = state.tasks.slice(0, 100);
+    await Promise.all(removed.map(task => this.ctx.storage.delete("artifact:" + task.id)));
+    await this.ctx.storage.put("state", state);
+  }
   async callModel(prompt, max_tokens = 500) {
     if (!this.env.AI) throw new Error("Workers AI binding is missing. Add AI binding named AI in Cloudflare.");
     const result = await this.env.AI.run(MODEL, { prompt, max_tokens, temperature: 0.35 });
@@ -97,8 +116,10 @@ export class OfficeState extends DurableObject {
     }
     if (url.pathname === "/artifact" && request.method === "GET") {
       const task = state.tasks.find(t => t.id === url.searchParams.get("id"));
-      if (!task || !task.artifact || !task.artifact.content) return json({ error: "Файл ещё не создан или не найден." }, 404);
-      return new Response(task.artifact.content, {
+      if (!task || !task.artifact) return json({ error: "Файл ещё не создан или не найден." }, 404);
+      const content = await this.ctx.storage.get("artifact:" + task.id) || task.artifact.content;
+      if (!content) return json({ error: "Файл ещё не создан или не найден." }, 404);
+      return new Response(content, {
         headers: {
           "content-type": "text/html; charset=utf-8",
           "content-disposition": "attachment; filename=muha-deliverable.html",
@@ -126,8 +147,9 @@ export class OfficeState extends DurableObject {
     }
     if (url.pathname === "/task" && request.method === "DELETE") {
       const body = await request.json().catch(() => ({}));
-      const next = state.tasks.filter(t => t.id !== body.id);
-      state.tasks = next;
+      const existing = state.tasks.find(t => t.id === body.id);
+      state.tasks = state.tasks.filter(t => t.id !== body.id);
+      if (existing) await this.ctx.storage.delete("artifact:" + existing.id);
       await this.save(state);
       return json({ ok: true, state });
     }
