@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { recoverInterruptedTasks } from "./task-queue.js";
+import { boundState } from "./state-limits.js";
 
 const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 const ROSTER = [
@@ -56,9 +57,7 @@ export class OfficeState extends DurableObject {
     };
   }
   async save(state) {
-    state.tasks = Array.isArray(state.tasks) ? state.tasks : [];
-    state.activity = Array.isArray(state.activity) ? state.activity.slice(0, 200) : [];
-    state.chat = Array.isArray(state.chat) ? state.chat.slice(-80) : [];
+    const removed = boundState(state);
     // Store generated files separately so they do not inflate every state read.
     for (const task of state.tasks) {
       if (task.artifact?.content) {
@@ -70,8 +69,6 @@ export class OfficeState extends DurableObject {
         };
       }
     }
-    const removed = state.tasks.slice(100);
-    state.tasks = state.tasks.slice(0, 100);
     await Promise.all(removed.map(task => this.ctx.storage.delete("artifact:" + task.id)));
     await this.ctx.storage.put("state", state);
   }
