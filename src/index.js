@@ -127,8 +127,20 @@ export class OfficeState extends DurableObject {
       );
       const plan = parseJson(planText) || {};
       const allowed = new Set(AGENTS.map(a => a.name));
-      const steps = Array.isArray(plan.steps) ? plan.steps.filter(s => allowed.has(s.agent) && s.agent !== "AI CEO").slice(0, 3) : [];
-      if (!steps.length) steps.push({ agent: "Business Analyst", objective: "Analyze the request and propose a practical solution." }, { agent: "Project Manager", objective: "Turn the analysis into an actionable delivery plan." });
+      let steps = Array.isArray(plan.steps) ? plan.steps.filter(s => allowed.has(s.agent) && s.agent !== "AI CEO" && s.objective).slice(0, 3) : [];
+      const isWebsiteTask = /сайт|лендинг|html|website|landing page/i.test(task.title);
+      if (!steps.length && isWebsiteTask) {
+        steps = [
+          { agent: "Frontend Engineer", objective: "Создать готовый адаптивный сайт в одном HTML-файле: разметка, CSS и JavaScript." },
+          { agent: "UI Designer", objective: "Проверить визуальную иерархию, мобильную адаптацию, типографику и удобство интерфейса." },
+          { agent: "QA Engineer", objective: "Проверить структуру HTML, интерактивность и отсутствие очевидных ошибок; перечислить найденные проблемы." }
+        ];
+      } else if (!steps.length) {
+        steps = [
+          { agent: "Business Analyst", objective: "Разобрать запрос и определить конкретный проверяемый результат." },
+          { agent: "Project Manager", objective: "Собрать результаты и проверить, что ответ закрывает запрос владельца." }
+        ];
+      }
       task.steps = [];
       task.status = "in_progress";
       task.plan = String(plan.summary || "CEO delegated work to selected specialists.");
@@ -179,8 +191,12 @@ export class OfficeState extends DurableObject {
           "Ты — senior frontend engineer. Создай готовый одностраничный сайт по задаче ниже. Верни ТОЛЬКО полный HTML-документ, начиная с <!doctype html>, без markdown-ограждений и пояснений. Весь CSS и JavaScript должны быть внутри одного файла. Сайт должен быть адаптивным, визуально законченным, доступным и работать без сборки. Не утверждай, что он опубликован. Весь видимый текст — на русском.\nЗадача: " + task.title +
           "\nКонтекст команды: " + previous.slice(0, 5000), 3000
         );
-        const html = String(source || "").trim();
-        if (/^<!doctype html>/i.test(html) && /<\\/html>/i.test(html) && html.length > 500) {
+        let html = String(source || "").trim();
+        html = html.replace(/^\`\`\`(?:html)?\\s*/i, "").replace(/\\s*\`\`\`$/, "").trim();
+        const doctypeAt = html.search(/<!doctype html>/i);
+        if (doctypeAt > 0) html = html.slice(doctypeAt);
+        const validHtml = /^<!doctype html>/i.test(html) && /<html[\\s>]/i.test(html) && /<head[\\s>]/i.test(html) && /<body[\\s>]/i.test(html) && /<\\/html>\\s*$/i.test(html) && html.length > 500;
+        if (validHtml) {
           task.artifact = { filename: "muha-studio.html", content: html, type: "text/html", createdAt: new Date().toISOString() };
           task.result += "\n\nСоздан готовый HTML-файл. Скачай его кнопкой «Скачать сайт». Он пока не опубликован в интернете.";
         } else {
