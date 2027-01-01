@@ -46,7 +46,7 @@ export class OfficeState extends DurableObject {
   }
   async fetch(request) {
     const url = new URL(request.url);
-    const state = await this.load();
+    let state = await this.load();
     if (url.pathname === "/state" && request.method === "GET") return json(state);
     if (url.pathname === "/chat" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
