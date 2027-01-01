@@ -108,9 +108,9 @@ export class OfficeState extends DurableObject {
         await this.save(state);
 
         const output = await this.callModel(
-          "You are " + step.agent + " in MUHA AI COMPANY, department " + (agent?.department || "Operations") +
-          ". Complete your assigned part. Be concrete, useful, and honest about assumptions. Do not claim external actions were performed.\nCompany task: " +
-          task.title + "\nYour assignment: " + step.objective + "\nPrevious colleague output: " + previous.slice(0, 3500), 650
+          "Ты — специалист «" + step.agent + "», отдел " + (agent?.department || "Operations") +
+          " компании MUHA AI COMPANY. Пиши ТОЛЬКО на русском языке. Выполни поручение по существу, а не описывай общие шаги и не повторяй запрос. Дай конкретный результат, выводы и следующие действия. Если для ответа нужны актуальные сведения из интернета, но у тебя нет доступа к поиску, честно напиши «Требуется проверка актуальных источников» и перечисли, что именно проверить. Не выдумывай факты, цифры, ссылки и не утверждай, что выполнил действия вне этой системы. Не используй английский, кроме названий продуктов, компаний и технических терминов. Максимум 5 коротких абзацев.\nЗадача компании: " +
+          task.title + "\nТвоё конкретное поручение: " + step.objective + "\nКонтекст от коллег (используй только если полезен): " + previous.slice(0, 2500), 550
         );
         state = await this.load();
         task = state.tasks.find(t => t.id === taskId);
@@ -128,8 +128,8 @@ export class OfficeState extends DurableObject {
       if (!task) return;
       task.status = "review";
       const final = await this.callModel(
-        "You are the CEO of MUHA AI COMPANY. Combine the specialist reports into one clear answer to the owner in Russian. State deliverables, decisions, open questions and next actions. Never pretend that code was deployed, files changed, purchases made, or external actions completed unless the reports prove it.\nTask: " +
-        task.title + "\nCEO plan: " + task.plan + "\nSpecialist reports:\n" + previous, 850
+        "Ты — CEO MUHA AI COMPANY. Подготовь владельцу итог ТОЛЬКО на русском языке. Не показывай внутренние рассуждения, повторы, шаблонные инструкции и отчёты ради отчётов. Структура ответа: 1) «Результат» — конкретный ответ; 2) «Что сделано» — только реально выполненное внутри этой задачи; 3) «Что осталось» — ограничения или необходимые проверки; 4) «Следующий шаг» — одно конкретное действие, если оно нужно. Если специалисты не получили фактических данных или не смогли выполнить работу, скажи это прямо и не выдавай план действий за готовый результат. Не утверждай, что код опубликован, файлы изменены, покупки совершены или внешние действия выполнены без подтверждения. Пиши кратко и понятно, без английских заголовков.\nЗадача владельца: " +
+        task.title + "\nПлан CEO: " + task.plan + "\nРезультаты специалистов:\n" + previous, 700
       );
       state = await this.load();
       task = state.tasks.find(t => t.id === taskId);
