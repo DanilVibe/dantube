@@ -71,6 +71,10 @@ export class OfficeState extends DurableObject {
       if (!message) return json({ error: "Введите сообщение." }, 400);
       state.chat = Array.isArray(state.chat) ? state.chat : [];
       state.chat.push({ role: "user", text: message, at: new Date().toISOString() });
+      state.chat = state.chat.slice(-80);
+      // Persist the owner's message before inference so a model/quota failure
+      // does not silently erase the message from the conversation history.
+      await this.save(state);
       const history = state.chat.slice(-10).map(m => (m.role === "user" ? "Владелец" : "CEO") + ": " + m.text).join("\\n");
       try {
         const reply = await this.callModel(
