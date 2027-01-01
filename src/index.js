@@ -135,6 +135,7 @@ export class OfficeState extends DurableObject {
     // model call. Recover only after its persisted progress lease has expired.
     const recovery = recoverInterruptedTasks(state);
     if (recovery.activeTask) {
+      if (recovery.recovered.length) await this.save(state);
       await this.ctx.storage.setAlarm(Date.now() + 10 * 60 * 1000);
       return;
     }
