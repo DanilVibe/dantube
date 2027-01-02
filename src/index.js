@@ -89,7 +89,7 @@ export class OfficeState extends DurableObject {
           place = geo.results?.[0] || null;
         }
         if (!place) return json({ error: "Не нашёл такой город. Уточни название." }, 404);
-        const forecastUrl = "https://api.open-meteo.com/v1/forecast?latitude=" + place.latitude + "&longitude=" + place.longitude + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1";
+        const forecastUrl = "https://api.open-meteo.com/v1/forecast?latitude=" + place.latitude + "&longitude=" + place.longitude + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=2";
         const forecastResponse = await fetch(forecastUrl);
         if (!forecastResponse.ok) throw new Error("Сервис погоды временно недоступен.");
         const weather = await forecastResponse.json();
@@ -97,7 +97,14 @@ export class OfficeState extends DurableObject {
         const daily = weather.daily || {};
         const labels = {0:"ясно",1:"преимущественно ясно",2:"переменная облачность",3:"пасмурно",45:"туман",48:"изморозь",51:"слабая морось",53:"морось",55:"сильная морось",61:"небольшой дождь",63:"дождь",65:"сильный дождь",71:"небольшой снег",73:"снег",75:"сильный снег",80:"ливень",81:"сильный ливень",82:"очень сильный ливень",95:"гроза",96:"гроза с градом",99:"сильная гроза с градом"};
         const placeName = [place.name, place.admin1, place.country].filter(Boolean).join(", ");
-        const reply = "Погода сейчас — " + placeName + "\n" + (labels[current.weather_code] || "условия не определены") + ", " + current.temperature_2m + "°C (ощущается как " + current.apparent_temperature + "°C).\n" + "Влажность: " + current.relative_humidity_2m + "%. Ветер: " + current.wind_speed_10m + " км/ч. Осадки сейчас: " + current.precipitation + " мм.\n" + "Сегодня: " + daily.temperature_2m_min?.[0] + "…" + daily.temperature_2m_max?.[0] + "°C; вероятность осадков до " + daily.precipitation_probability_max?.[0] + "%.\nИсточник: Open-Meteo. Обновлено: " + current.time + ".";
+        const tomorrow = body.day === "tomorrow";
+        const dayIndex = tomorrow ? 1 : 0;
+        const dayLabel = tomorrow ? "Завтра" : "Сегодня";
+        const dayDate = daily.time?.[dayIndex] || "";
+        const dayWeather = labels[daily.weather_code?.[dayIndex]] || "условия не определены";
+        const reply = tomorrow
+          ? "Прогноз на завтра — " + placeName + (dayDate ? " (" + dayDate + ")" : "") + "\n" + dayWeather + ".\n" + "Температура: " + daily.temperature_2m_min?.[dayIndex] + "…" + daily.temperature_2m_max?.[dayIndex] + "°C.\n" + "Вероятность осадков: до " + daily.precipitation_probability_max?.[dayIndex] + "%.\nИсточник: Open-Meteo."
+          : "Погода сейчас — " + placeName + "\n" + (labels[current.weather_code] || "условия не определены") + ", " + current.temperature_2m + "°C (ощущается как " + current.apparent_temperature + "°C).\n" + "Влажность: " + current.relative_humidity_2m + "%. Ветер: " + current.wind_speed_10m + " км/ч. Осадки сейчас: " + current.precipitation + " мм.\n" + "Сегодня: " + daily.temperature_2m_min?.[0] + "…" + daily.temperature_2m_max?.[0] + "°C; вероятность осадков до " + daily.precipitation_probability_max?.[0] + "%.\nИсточник: Open-Meteo. Обновлено: " + current.time + ".";
         return json({ reply });
       } catch (error) {
         return json({ error: "Не удалось получить погоду: " + String(error?.message || error) }, 503);
