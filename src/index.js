@@ -32,7 +32,7 @@ function extractOpenAIText(payload) {
       if (content?.type === "output_text" && typeof content.text === "string") parts.push(content.text);
     }
   }
-  return parts.join("\\n").trim();
+  return parts.join("\n").trim();
 }
 
 function decodeDataUrl(value) {
