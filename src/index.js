@@ -78,10 +78,16 @@ export class OfficeState extends DurableObject {
       const city = String(body.city || "").trim().slice(0, 100);
       if (!city) return json({ error: "Укажи город." }, 400);
       try {
-        const geoResponse = await fetch("https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(city) + "&count=1&language=ru&format=json");
-        if (!geoResponse.ok) throw new Error("Сервис поиска города временно недоступен.");
-        const geo = await geoResponse.json();
-        const place = geo.results?.[0];
+        const normalizedCity = city.toLowerCase().replace(/ё/g, "е");
+        let place = null;
+        if (/набережн.*челн|naberezhn.*cheln/i.test(normalizedCity)) {
+          place = { name: "Набережные Челны", admin1: "Татарстан", country: "Россия", latitude: 55.7435, longitude: 52.3958, timezone: "Europe/Moscow" };
+        } else {
+          const geoResponse = await fetch("https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(city) + "&count=5&language=ru&format=json");
+          if (!geoResponse.ok) throw new Error("Сервис поиска города временно недоступен.");
+          const geo = await geoResponse.json();
+          place = geo.results?.[0] || null;
+        }
         if (!place) return json({ error: "Не нашёл такой город. Уточни название." }, 404);
         const forecastUrl = "https://api.open-meteo.com/v1/forecast?latitude=" + place.latitude + "&longitude=" + place.longitude + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1";
         const forecastResponse = await fetch(forecastUrl);
