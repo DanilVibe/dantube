@@ -2,7 +2,7 @@ name: Worker CI
 
 on:
   push:
-    branches: [main, muha-open-source-prep]
+    branches: [main, muha-open-source-prep, muha-ai-capabilities-v1]
   pull_request:
 
 permissions:
