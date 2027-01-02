@@ -2,7 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 
 const CHAT_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";
 const IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
-const SYSTEM_PROMPT = `Ты — MUHA AI, универсальный ИИ-помощник. Отвечай на языке пользователя, обычно на русском. Будь точным, полезным и естественным. Учитывай историю диалога, объясняй сложное понятным языком, помогай с программированием, учёбой, текстами, анализом, идеями и повседневными задачами. Не выдумывай факты, источники, ссылки, текущие события или выполненные действия. Если не уверен или не знаешь — прямо скажи об этом. У тебя нет доступа к интернету в этом режиме: не выдавай сведения, требующие актуальной проверки, за свежие. Не утверждай, что можешь выполнять действия вне чата. Не называй себя директором или сотрудником компании.`;
+const SYSTEM_PROMPT = `Ты — MUHA AI, универсальный ИИ-помощник. Отвечай на языке пользователя, обычно на русском. Будь точным, полезным и естественным. Учитывай историю диалога, объясняй сложное понятным языком, помогай с программированием, учёбой, текстами, анализом, идеями и повседневными задачами. Не выдумывай факты, источники, ссылки, текущие события или выполненные действия. Если не уверен или не знаешь — прямо скажи об этом. Если вопрос требует свежих данных, используй подключённые инструменты, если они доступны в текущем запросе; если инструмента нет — честно скажи об ограничении. Не утверждай, что можешь выполнять действия вне чата. Не называй себя директором или сотрудником компании.`;
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -48,6 +48,30 @@ export class OfficeState extends DurableObject {
       return json({ chat: state.chat || [] });
     }
 
+    if (url.pathname === "/weather" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const city = String(body.city || "").trim().slice(0, 100);
+      if (!city) return json({ error: "Укажи город." }, 400);
+      try {
+        const geoResponse = await fetch("https://geocoding-api.open-meteo.com/v1/search?name=" + encodeURIComponent(city) + "&count=1&language=ru&format=json");
+        if (!geoResponse.ok) throw new Error("Сервис поиска города временно недоступен.");
+        const geo = await geoResponse.json();
+        const place = geo.results?.[0];
+        if (!place) return json({ error: "Не нашёл такой город. Уточни название." }, 404);
+        const forecastUrl = "https://api.open-meteo.com/v1/forecast?latitude=" + place.latitude + "&longitude=" + place.longitude + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1";
+        const forecastResponse = await fetch(forecastUrl);
+        if (!forecastResponse.ok) throw new Error("Сервис погоды временно недоступен.");
+        const weather = await forecastResponse.json();
+        const current = weather.current || {};
+        const daily = weather.daily || {};
+        const labels = {0:"ясно",1:"преимущественно ясно",2:"переменная облачность",3:"пасмурно",45:"туман",48:"изморозь",51:"слабая морось",53:"морось",55:"сильная морось",61:"небольшой дождь",63:"дождь",65:"сильный дождь",71:"небольшой снег",73:"снег",75:"сильный снег",80:"ливень",81:"сильный ливень",82:"очень сильный ливень",95:"гроза",96:"гроза с градом",99:"сильная гроза с градом"};
+        const placeName = [place.name, place.admin1, place.country].filter(Boolean).join(", ");
+        const reply = "Погода сейчас — " + placeName + "\n" + (labels[current.weather_code] || "условия не определены") + ", " + current.temperature_2m + "°C (ощущается как " + current.apparent_temperature + "°C).\n" + "Влажность: " + current.relative_humidity_2m + "%. Ветер: " + current.wind_speed_10m + " км/ч. Осадки сейчас: " + current.precipitation + " мм.\n" + "Сегодня: " + daily.temperature_2m_min?.[0] + "…" + daily.temperature_2m_max?.[0] + "°C; вероятность осадков до " + daily.precipitation_probability_max?.[0] + "%.\nИсточник: Open-Meteo. Обновлено: " + current.time + ".";
+        return json({ reply });
+      } catch (error) {
+        return json({ error: "Не удалось получить погоду: " + String(error?.message || error) }, 503);
+      }
+    }
     if (url.pathname === "/chat" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const message = String(body.message || "").trim().slice(0, 6000);
