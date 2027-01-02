@@ -163,11 +163,28 @@ export class OfficeState extends DurableObject {
       const prompt = String(body.prompt || "").trim().slice(0, 1500);
       if (!prompt) return json({ error: "Опиши изображение." }, 400);
       try {
-        if (!this.env.AI) throw new Error("Workers AI не подключён к Worker.");
-        const result = await this.env.AI.run(IMAGE_MODEL, { prompt, seed: Math.floor(Math.random() * 2147483647) });
-        if (!result?.image) throw new Error("Модель не вернула изображение.");
-        const binary = atob(result.image);
+        if (!this.env.AI) {
+          throw new Error("Cloudflare Workers AI не подключён. Проверь AI binding в настройках Worker.");
+        }
+        const result = await this.env.AI.run(IMAGE_MODEL, {
+          prompt: prompt.slice(0, 2048),
+          steps: 8,
+          seed: Math.floor(Math.random() * 2147483647)
+        });
+        if (!result || typeof result.image !== "string" || !result.image.length) {
+          const detail = result?.error?.message || result?.message || "пустой ответ модели";
+          throw new Error("Cloudflare не вернул поле image: " + String(detail).slice(0, 240));
+        }
+        let binary;
+        try {
+          binary = atob(result.image);
+        } catch {
+          throw new Error("Cloudflare вернул изображение в некорректном Base64 формате.");
+        }
         const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+        if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[2] !== 0xff) {
+          throw new Error("Ответ модели не похож на JPEG. Проверь доступность модели FLUX и формат ответа Workers AI.");
+        }
         const id = crypto.randomUUID();
         await this.ctx.storage.put("image:" + id, bytes);
         state = await this.load();
