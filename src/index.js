@@ -2,10 +2,6 @@ import { DurableObject } from "cloudflare:workers";
 
 const CHAT_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";
 const IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
-const OPENAI_DEFAULT_MODEL = "gpt-6-luna";
-const OPENAI_MONTHLY_BUDGET_USD = 2.5;
-const OPENAI_INPUT_USD_PER_MILLION = 0.10;
-const OPENAI_OUTPUT_USD_PER_MILLION = 0.50;
 const SYSTEM_PROMPT = `Ты — MUHA AI, универсальный ИИ-помощник. Отвечай на языке пользователя, обычно на русском. Будь точным, полезным и естественным. Учитывай историю диалога, объясняй сложное понятным языком, помогай с программированием, учёбой, текстами, анализом, идеями и повседневными задачами. Не выдумывай факты, источники, ссылки, текущие события или выполненные действия. Если не уверен или не знаешь — прямо скажи об этом. У тебя нет доступа к интернету в этом режиме: не выдавай сведения, требующие актуальной проверки, за свежие. Не утверждай, что можешь выполнять действия вне чата. Не называй себя директором или сотрудником компании.`;
 
 function json(data, status = 200) {
@@ -13,26 +9,6 @@ function json(data, status = 200) {
     status,
     headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }
   });
-}
-
-function openAIMonthKey() {
-  return new Date().toISOString().slice(0, 7);
-}
-
-function estimateOpenAICost(inputTokens, outputTokens) {
-  return (inputTokens * OPENAI_INPUT_USD_PER_MILLION + outputTokens * OPENAI_OUTPUT_USD_PER_MILLION) / 1_000_000;
-}
-
-function extractOpenAIText(payload) {
-  if (typeof payload?.output_text === "string") return payload.output_text.trim();
-  const parts = [];
-  for (const item of payload?.output || []) {
-    if (item?.type !== "message") continue;
-    for (const content of item.content || []) {
-      if (content?.type === "output_text" && typeof content.text === "string") parts.push(content.text);
-    }
-  }
-  return parts.join("\n").trim();
 }
 
 function decodeDataUrl(value) {
@@ -55,8 +31,7 @@ export class OfficeState extends DurableObject {
       company: "MUHA AI",
       tasks: [],
       activity: [],
-      chat: [],
-      usage: { month: openAIMonthKey(), usd: 0, inputTokens: 0, outputTokens: 0 }
+      chat: []
     };
   }
 
@@ -89,62 +64,13 @@ export class OfficeState extends DurableObject {
           role: item.role === "assistant" ? "assistant" : "user",
           content: String(item.text || "")
         }));
-        let reply = "";
-
-        if (this.env.OPENAI_ENABLED === "true" && this.env.OPENAI_API_KEY) {
-          const month = openAIMonthKey();
-          const usage = state.usage?.month === month
-            ? state.usage
-            : { month, usd: 0, inputTokens: 0, outputTokens: 0 };
-          const estimatedInputTokens = Math.max(1, Math.ceil(JSON.stringify(history).length / 2));
-          const reservedCost = estimateOpenAICost(estimatedInputTokens, 1000);
-          if (Number(usage.usd || 0) + reservedCost > OPENAI_MONTHLY_BUDGET_USD) {
-            throw new Error("Месячный лимит API MUHA AI исчерпан. Платные запросы остановлены.");
-          }
-
-          const response = await fetch("https://api.openai.com/v1/responses", {
-            method: "POST",
-            headers: {
-              "authorization": "Bearer " + this.env.OPENAI_API_KEY,
-              "content-type": "application/json"
-            },
-            body: JSON.stringify({
-              model: this.env.OPENAI_MODEL || OPENAI_DEFAULT_MODEL,
-              instructions: SYSTEM_PROMPT,
-              input: history,
-              max_output_tokens: 1000,
-              store: false
-            })
-          });
-          const payload = await response.json().catch(() => ({}));
-          if (!response.ok) {
-            const detail = String(payload?.error?.message || "OpenAI API вернул ошибку HTTP " + response.status).slice(0, 300);
-            throw new Error(detail);
-          }
-          reply = extractOpenAIText(payload);
-          const inputTokens = Number(payload?.usage?.input_tokens || estimatedInputTokens);
-          const outputTokens = Number(payload?.usage?.output_tokens || 1000);
-          const actualCost = estimateOpenAICost(inputTokens, outputTokens);
-          state = await this.load();
-          const currentUsage = state.usage?.month === month
-            ? state.usage
-            : { month, usd: 0, inputTokens: 0, outputTokens: 0 };
-          state.usage = {
-            month,
-            usd: Number(currentUsage.usd || 0) + actualCost,
-            inputTokens: Number(currentUsage.inputTokens || 0) + inputTokens,
-            outputTokens: Number(currentUsage.outputTokens || 0) + outputTokens
-          };
-          await this.save(state);
-        } else {
-          if (!this.env.AI) throw new Error("Workers AI не подключён к Worker.");
-          const result = await this.env.AI.run(CHAT_MODEL, {
-            messages: [{ role: "system", content: SYSTEM_PROMPT }, ...history],
-            max_tokens: 1800,
-            temperature: 0.55
-          });
-          reply = String(result?.response || "").trim();
-        }
+        if (!this.env.AI) throw new Error("Workers AI не подключён к Worker.");
+        const result = await this.env.AI.run(CHAT_MODEL, {
+          messages: [{ role: "system", content: SYSTEM_PROMPT }, ...history],
+          max_tokens: 1800,
+          temperature: 0.55
+        });
+        const reply = String(result?.response || "").trim();
         if (!reply) throw new Error("Модель вернула пустой ответ.");
 
         state = await this.load();
@@ -235,7 +161,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/")) {
       if (url.pathname === "/api/health") {
-        return json({ ok: true, app: "MUHA AI", chatModel: env.OPENAI_ENABLED === "true" ? (env.OPENAI_MODEL || OPENAI_DEFAULT_MODEL) : CHAT_MODEL, imageModel: IMAGE_MODEL, paidApiEnabled: env.OPENAI_ENABLED === "true" && Boolean(env.OPENAI_API_KEY), monthlyApiBudgetUsd: OPENAI_MONTHLY_BUDGET_USD });
+        return json({ ok: true, app: "MUHA AI", chatModel: CHAT_MODEL, imageModel: IMAGE_MODEL });
       }
       if (!env.OWNER_KEY) return json({ error: "Добавь OWNER_KEY в секреты Worker." }, 503);
       if (request.headers.get("x-owner-key") !== env.OWNER_KEY) return json({ error: "Неверный ключ доступа." }, 401);
