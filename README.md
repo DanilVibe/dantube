@@ -56,6 +56,19 @@ Chat messages are sent to the configured Workers AI models and stored in Durable
 | `OWNER_KEY` | Required Worker secret |
 | `AI` | Workers AI binding |
 | `OFFICE` | Durable Object binding |
+| `OPENAI_ENABLED` | Optional flag; must be exactly `true` to activate paid OpenAI chat. Disabled by default. |
+| `OPENAI_API_KEY` | Optional Worker secret. Never commit it to Git. |
+| `OPENAI_MODEL` | Optional model override; default is `gpt-6-luna`. |
+
+## Optional OpenAI chat provider and budget guard
+
+The Worker can use the OpenAI Responses API when both `OPENAI_ENABLED=true` and the `OPENAI_API_KEY` secret are configured. Otherwise, it continues using the existing Workers AI chat model. No paid OpenAI request is made by default.
+
+The default OpenAI model is `gpt-6-luna`. The Worker records monthly input/output token usage in Durable Object storage and stops starting new OpenAI requests when its local estimate reaches a **$2.50 monthly ceiling**, leaving a $0.50 buffer against the owner's $3 target. The estimate uses the configured model's published standard token rates and actual usage returned by the API when available.
+
+This is an application-level safeguard, not a guaranteed provider billing cap: provider prices can change, usage reporting can differ, and a request already in flight can complete after the preflight check. Configure a separate provider-side spending limit and alerts before enabling paid traffic. Web search, image APIs, and other paid tools are not included in this chat-only meter yet.
+
+To activate later, add `OPENAI_API_KEY` as a Worker secret and set `OPENAI_ENABLED` to `true` in the Worker environment. Do not enable it until the provider-side spending controls are configured.
 
 ## Development checks
 
