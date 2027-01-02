@@ -35,7 +35,7 @@ const $=s=>document.querySelector(s);
 let ownerKey=localStorage.getItem('muha_owner_key')||'',busy=false,imageMode=false;
 const list=$('#messageList'),messages=$('#messages'),promptBox=$('#prompt');
 function toast(text){$('#toast').textContent=text;$('#toast').style.display='block';setTimeout(()=>$('#toast').style.display='none',2600)}
-function isImageRequest(text){return /(?:создай|сгенерируй|нарисуй|изобрази|сделай)\\s+(?:(?:мне|пожалуйста)\\s+)*(?:(?:любое|любую|новое|красивое|реалистичное)\\s+)*(?:изображение|картин(?:у|ку)|иллюстрацию|фото|арт)(?:\\b|$)/i.test(String(text||''))}
+function isImageRequest(text){return /(?:создай|сгенерируй|нарисуй|изобрази|сделай)\s+(?:(?:мне|пожалуйста)\s+)*(?:(?:любое|любую|новое|красивое|реалистичное)\s+)*(?:изображение|картин(?:у|ку)|иллюстрацию|фото|арт)(?:\b|$)/i.test(String(text||''))}
 function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function formatText(value){const escaped=escapeHtml(value);return escaped.split(/```/).map((part,i)=>i%2?'<pre><code>'+part.replace(/^\w+\n/,'')+'</code></pre>':part.split(/\n\n+/).map(p=>'<p>'+p.replace(/\n/g,'<br>')+'</p>').join('')).join('')}
 function api(path,options={}){return fetch('/api'+path,{...options,headers:{'content-type':'application/json','x-owner-key':ownerKey,...(options.headers||{})}})}
