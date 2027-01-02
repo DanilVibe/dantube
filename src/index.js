@@ -4,6 +4,31 @@ const CHAT_MODEL = "@cf/meta/llama-4-scout-17b-16e-instruct";
 const IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
 const SYSTEM_PROMPT = `Ты — MUHA AI, универсальный ИИ-помощник. Отвечай на языке пользователя, обычно на русском. Будь точным, полезным и естественным. Учитывай историю диалога, объясняй сложное понятным языком, помогай с программированием, учёбой, текстами, анализом, идеями и повседневными задачами. Не выдумывай факты, источники, ссылки, текущие события или выполненные действия. Если не уверен или не знаешь — прямо скажи об этом. Если вопрос требует свежих данных, используй подключённые инструменты, если они доступны в текущем запросе; если инструмента нет — честно скажи об ограничении. Не утверждай, что можешь выполнять действия вне чата. Не называй себя директором или сотрудником компании.`;
 
+
+function decodeHtml(value) {
+  return String(value || "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&nbsp;/g, " ").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)));
+}
+function extractSearchResults(html) {
+  const results = [];
+  const pattern = /<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  let match;
+  while ((match = pattern.exec(html)) && results.length < 6) {
+    let href = decodeHtml(match[1]);
+    try {
+      const parsed = new URL(href, "https://duckduckgo.com");
+      const redirect = parsed.searchParams.get("uddg");
+      if (redirect) href = redirect;
+    } catch {}
+    if (!/^https?:\/\//i.test(href)) continue;
+    const title = decodeHtml(match[2].replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim();
+    const tail = html.slice(pattern.lastIndex, pattern.lastIndex + 1800);
+    const snippetMatch = tail.match(/class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/(?:a|td|div)>/i);
+    const snippet = snippetMatch ? decodeHtml(snippetMatch[1].replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim() : "";
+    if (title && !results.some(item => item.url === href)) results.push({ title, url: href, snippet });
+  }
+  return results;
+}
+
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -72,6 +97,28 @@ export class OfficeState extends DurableObject {
         return json({ error: "Не удалось получить погоду: " + String(error?.message || error) }, 503);
       }
     }
+    if (url.pathname === "/search" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const query = String(body.query || "").trim().slice(0, 300);
+      if (!query) return json({ error: "Укажи, что найти." }, 400);
+      try {
+        const response = await fetch("https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query), {
+          headers: { "accept": "text/html", "user-agent": "Mozilla/5.0 (compatible; MUHA-AI/1.0)" },
+          signal: AbortSignal.timeout(12000)
+        });
+        if (!response.ok) throw new Error("Поисковик временно недоступен (HTTP " + response.status + ").");
+        const html = await response.text();
+        const results = extractSearchResults(html);
+        if (!results.length) throw new Error("Поисковик не вернул результаты. Возможно, он временно ограничил запросы.");
+        const reply = "Результаты поиска по запросу: " + query + "\n\n" + results.map((item, index) =>
+          (index + 1) + ". " + item.title + "\n" + (item.snippet || "Краткое описание отсутствует.") + "\n" + item.url
+        ).join("\n\n") + "\n\nИсточник поиска: DuckDuckGo. Открой ссылки, чтобы проверить подробности.";
+        return json({ reply, results });
+      } catch (error) {
+        return json({ error: "Не удалось выполнить веб-поиск: " + String(error?.message || error) }, 503);
+      }
+    }
+
     if (url.pathname === "/chat" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const message = String(body.message || "").trim().slice(0, 6000);
